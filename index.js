@@ -17,10 +17,19 @@
 
 import { buildSections, buildSubtitle } from './card.js';
 import { openInfoModal, closeInfoModal, isOpen } from './modal.js';
+import {
+    initImageCache,
+    setImageCacheEnabled,
+    cachedCount,
+    onCacheChange,
+    countCacheFiles,
+    clearCache,
+} from './image-cache.js';
 
 const MODULE_NAME = '[Character Info]';
 const EXT_KEY = 'CharacterInfo';
 const BUTTON_ID = 'character_info_wand_button';
+const SETTINGS_ID = 'sci-settings';
 
 /**
  * Extension settings, initialised on first access.
@@ -36,6 +45,9 @@ function getSettings() {
     }
     const s = extensionSettings[EXT_KEY];
     if (typeof s.open !== 'object' || s.open === null) s.open = {};
+    // Off by default: caching writes files to the server, which nobody should
+    // get without asking for it.
+    if (typeof s.cacheImages !== 'boolean') s.cacheImages = false;
     return s;
 }
 
@@ -148,6 +160,99 @@ function addWandButton() {
     return true;
 }
 
+// ── Settings panel ───────────────────────────────────────────────────────────
+
+function countLabel(n) {
+    if (n === null) return '';
+    return n === 1 ? '1 image cached' : `${n.toLocaleString()} images cached`;
+}
+
+async function onClearCache(button) {
+    if (button.dataset.busy === '1') return;
+    const { callGenericPopup, POPUP_TYPE } = SillyTavern.getContext();
+    let total;
+    try {
+        total = await countCacheFiles();
+    } catch (e) {
+        console.error(MODULE_NAME, 'could not read the image cache', e);
+        toastr.error('Could not read the image cache.', 'Character Info');
+        return;
+    }
+    if (total === 0) {
+        toastr.info('The image cache is already empty.', 'Character Info');
+        return;
+    }
+    const ok = await callGenericPopup(
+        `Delete all ${total.toLocaleString()} cached images? They'll be downloaded again the next time they're shown.`,
+        POPUP_TYPE.CONFIRM,
+    );
+    if (!ok) return;
+
+    button.dataset.busy = '1';
+    try {
+        const { deleted, failed } = await clearCache();
+        if (failed) {
+            toastr.warning(`Deleted ${deleted.toLocaleString()} cached images; ${failed} could not be deleted (see the console).`, 'Character Info');
+        } else {
+            toastr.success(`Deleted ${deleted.toLocaleString()} cached images.`, 'Character Info');
+        }
+    } catch (e) {
+        console.error(MODULE_NAME, 'clearing the image cache failed', e);
+        toastr.error('Clearing the image cache failed.', 'Character Info');
+    } finally {
+        delete button.dataset.busy;
+    }
+}
+
+function addSettingsPanel() {
+    if (document.getElementById(SETTINGS_ID)) return true;
+    const container = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
+    if (!container) return false;
+
+    const panel = document.createElement('div');
+    panel.id = SETTINGS_ID;
+    panel.innerHTML = `
+        <div class="inline-drawer">
+            <div class="inline-drawer-toggle inline-drawer-header">
+                <b>Character Info</b>
+                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+            </div>
+            <div class="inline-drawer-content">
+                <label class="checkbox_label" for="sci-cache-images">
+                    <input type="checkbox" id="sci-cache-images">
+                    <span>Cache card images</span>
+                </label>
+                <small class="sci-settings-hint">
+                    Saves a card's images to your SillyTavern server as WebP the first time they're shown, and serves them from there afterwards. Follows your Forbid external media setting.
+                </small>
+                <div class="sci-settings-row">
+                    <div id="sci-cache-clear" class="menu_button menu_button_icon" title="Delete every cached image">
+                        <i class="fa-solid fa-trash-can"></i><span>Clear cache</span>
+                    </div>
+                    <span id="sci-cache-count" class="sci-settings-count"></span>
+                </div>
+            </div>
+        </div>
+    `;
+    container.appendChild(panel);
+
+    const checkbox = panel.querySelector('#sci-cache-images');
+    checkbox.checked = getSettings().cacheImages;
+    checkbox.addEventListener('change', () => {
+        getSettings().cacheImages = checkbox.checked;
+        SillyTavern.getContext().saveSettingsDebounced?.();
+        setImageCacheEnabled(checkbox.checked);
+    });
+
+    const count = panel.querySelector('#sci-cache-count');
+    count.textContent = countLabel(cachedCount());
+    onCacheChange(n => { count.textContent = countLabel(n); });
+
+    const clear = panel.querySelector('#sci-cache-clear');
+    clear.addEventListener('click', () => onClearCache(clear));
+    return true;
+}
+
 function registerSlashCommand() {
     const { SlashCommandParser, SlashCommand } = SillyTavern.getContext();
     if (!SlashCommandParser || !SlashCommand) {
@@ -167,12 +272,19 @@ function registerSlashCommand() {
 
 function init() {
     registerSlashCommand();
+    initImageCache({ enabled: () => getSettings().cacheImages });
 
     // The wand menu is rendered into the body after extensions load, so the
-    // container usually isn't there yet on first try.
-    if (!addWandButton()) {
+    // container usually isn't there yet on first try. Both calls are
+    // idempotent; run both every time so neither waits on the other.
+    const mount = () => {
+        const button = addWandButton();
+        const panel = addSettingsPanel();
+        return button && panel;
+    };
+    if (!mount()) {
         const observer = new MutationObserver(() => {
-            if (addWandButton()) observer.disconnect();
+            if (mount()) observer.disconnect();
         });
         observer.observe(document.body, { childList: true, subtree: true });
     }
