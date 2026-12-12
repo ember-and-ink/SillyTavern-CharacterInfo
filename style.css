@@ -350,3 +350,22 @@
         padding: 12px;
     }
 }
+
+/* ── Settings panel (Extensions drawer) ───────────────────────────────────── */
+
+.sci-settings-hint {
+    display: block;
+    margin: 4px 0 8px;
+    opacity: 0.8;
+}
+
+.sci-settings-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.sci-settings-count {
+    opacity: 0.8;
+    font-size: 0.9em;
+}

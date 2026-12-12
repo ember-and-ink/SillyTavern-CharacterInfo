@@ -48,6 +48,20 @@ Sections, in order: **Creator's Notes**, **Description**, **Personality**, **Sce
 
 Nothing here writes to your card. There is no edit mode and no save button.
 
+## Image caching (optional)
+
+Card art usually lives on someone else's server, so every time a creator's note or greeting is shown, SillyTavern fetches it again from the remote host. Turn on **Extensions → Character Info → Cache card images** and each card image is downloaded once, the first time it's shown, and served from your SillyTavern server from then on.
+
+- **Only the card's own images.** An image is cached only if its URL appears in the current character's card: creator's notes, description, greetings, and so on. Images that a model reply puts in the chat are never fetched. Links are never followed; only images the card displays directly.
+- **Always WebP.** Already-WebP images are stored as downloaded, and stills larger than 2048px are downscaled. PNG, JPEG and still GIF are re-encoded to WebP. Animated GIF and APNG keep loading remotely, because converting them would freeze the animation.
+- **Everywhere SillyTavern renders the card.** Cached copies are swapped in while the HTML is sanitized, so the chat, SillyTavern's own creator's-notes panel and this modal all use them, and the browser never requests the remote URL.
+- **Honours Forbid external media.** Where SillyTavern blocks external media, caching does nothing: no downloads, and no cached copies swapped in.
+- **Downloads go through SillyTavern's CORS proxy**, so they leave from the server (and any `requestProxy` you've configured), not your browser. Needs `enableCorsProxy: true` in `config.yaml`.
+- **Safari** can't encode WebP, so on an iPad or Mac Safari only images that are already WebP get cached. The rest are picked up the next time the card is opened in Chrome or Firefox. Cached images are served in every browser.
+- **Clear cache** deletes every cached image. They're downloaded again the next time they're shown.
+
+The cache is a single folder, `user/images/CharacterInfo-cache/`, of files named after a hash of each image URL. There is no index file; the folder listing is the index. Caching is off by default.
+
 ## What it deliberately doesn't do
 
 - **No editing.** Reading and editing are different jobs; the editor already exists.
@@ -61,6 +75,7 @@ Nothing here writes to your card. There is no edit mode and no save button.
 - It's one overlay in the existing document — no iframe, no second tab, no route change, nothing that can interrupt a streaming response.
 - Markdown and sanitising use the `showdown` and `DOMPurify` copies SillyTavern already loads. No extra downloads, no bundled dependencies; the extension ships as raw ES modules.
 - Cards in a large library load shallow; this unshallows exactly one character, and that's already a no-op for whoever you're chatting with.
+- Image caching is one synchronous hook in SillyTavern's sanitizer plus a background download queue. Each remote image costs one hash and one Set lookup per render, and nothing at all when caching is off.
 
 ## Layout
 
@@ -70,6 +85,8 @@ Nothing here writes to your card. There is no edit mode and no save button.
 | `card.js` | Pure — turns a card-field bundle into the ordered section list |
 | `render.js` | Markdown → sanitised HTML |
 | `modal.js` | Pure DOM — the overlay, lazy section rendering, collapse state |
+| `cache.js` | Pure — cache keys, image sniffing, what to do with downloaded bytes |
+| `image-cache.js` | The sanitizer hook, the download queue, Clear cache |
 | `style.css` | Theme-aware styling, full-bleed under 1000px |
 
 ## Development
@@ -79,7 +96,7 @@ make install   # npm ci
 make check     # lint + tests (what CI runs)
 ```
 
-The tooling is dev-only — SillyTavern loads only what `manifest.json` lists. `card.js` is tested as pure logic; `modal.js` and `render.js` are tested under jsdom against the real DOMPurify.
+The tooling is dev-only — SillyTavern loads only what `manifest.json` lists. `card.js` and `cache.js` are tested as pure logic; `modal.js`, `render.js` and `image-cache.js` are tested under jsdom against the real DOMPurify.
 
 ## License
 
