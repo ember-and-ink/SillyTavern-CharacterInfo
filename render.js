@@ -13,6 +13,11 @@
 // a whole themed layout in one, and letting that loose would restyle
 // SillyTavern itself; inline `style` attributes survive, which keeps the
 // common "colored box" notes looking roughly as intended.
+//
+// External media: MESSAGE_SANITIZE opts this text in to the DOMPurify hooks
+// SillyTavern runs on messages and creator's notes (chats.js
+// addDOMPurifyHooks). Those enforce "Forbid external media"; without the flag
+// they skip the call and remote images load regardless of the setting.
 
 let converter = null;
 
@@ -96,6 +101,7 @@ export function renderBlock(text) {
     return purify.sanitize(html, {
         FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'input', 'link', 'meta', 'base'],
         ALLOW_DATA_ATTR: false,
+        MESSAGE_SANITIZE: true,
     });
 }
 
