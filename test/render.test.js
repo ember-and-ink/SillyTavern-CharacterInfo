@@ -81,6 +81,21 @@ describe('renderBlock', () => {
         expect(renderBlock('<div style="color: red">Warning</div>')).toContain('style="color: red"');
     });
 
+    it('opts in to the SillyTavern hooks that enforce Forbid external media', () => {
+        // SillyTavern's hooks ignore any sanitize call without this flag.
+        const seen = [];
+        globalThis.DOMPurify.addHook('uponSanitizeElement', (_node, _data, config) => {
+            seen.push(config.MESSAGE_SANITIZE);
+        });
+        try {
+            renderBlock('<img src="https://example.com/a.png">');
+        } finally {
+            globalThis.DOMPurify.removeHook('uponSanitizeElement');
+        }
+        expect(seen.length).toBeGreaterThan(0);
+        expect(seen.every(v => v === true)).toBe(true);
+    });
+
     it('emits <q> for dialogue so the stylesheet can colour it', () => {
         const html = renderBlock('He shrugged. "Fine," she said.');
         expect(html).toContain('<q>"Fine,"</q>');
